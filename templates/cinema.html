@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Цифрова каса кінотеатру</title>
+</head>
+<body>
+    <h1>Цифрова каса кінотеатру</h1>
+
+    <form id="ticket-form" action="/get-ticket" method="post">
+        <label for="username">Ваше ім'я:</label>
+        <input id="username" name="username" type="text" required>
+
+        <label for="genre">Жанр фільму:</label>
+        <select id="genre" name="genre" required>
+            <option value="action">Бойовик</option>
+            <option value="comedy">Комедія</option>
+        </select>
+
+        <button type="submit">Отримати квиток</button>
+    </form>
+
+    <p id="ticket-message" role="status"></p>
+
+    <form id="movie-form" action="/my-movie" method="get">
+        <button id="movie-button" type="submit" disabled>
+            Показати рекомендацію
+        </button>
+    </form>
+
+    <p id="movie-message" role="status"></p>
+
+    <script>
+        let accessToken = "";
+        const ticketMessage = document.getElementById("ticket-message");
+        const movieMessage = document.getElementById("movie-message");
+        const movieButton = document.getElementById("movie-button");
+
+        document.getElementById("ticket-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            ticketMessage.textContent = "";
+            movieMessage.textContent = "";
+
+            try {
+                const response = await fetch(event.currentTarget.action, {
+                    method: event.currentTarget.method,
+                    body: new FormData(event.currentTarget),
+                });
+                const result = await response.json();
+
+                if (!response.ok) {
+                    accessToken = "";
+                    movieButton.disabled = true;
+                    ticketMessage.textContent = result.detail;
+                    return;
+                }
+
+                accessToken = result.access_token;
+                movieButton.disabled = false;
+                ticketMessage.textContent = "Квиток отримано. Токен: " + accessToken;
+            } catch (error) {
+                accessToken = "";
+                movieButton.disabled = true;
+                ticketMessage.textContent = "Не вдалося отримати квиток: " + error.message;
+            }
+        });
+
+        document.getElementById("movie-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            movieMessage.textContent = "";
+
+            try {
+                const response = await fetch(event.currentTarget.action, {
+                    method: event.currentTarget.method,
+                    headers: { "Authorization": "Bearer " + accessToken },
+                });
+                const result = await response.json();
+                movieMessage.textContent = response.ok
+                    ? result.recommendation
+                    : result.detail;
+            } catch (error) {
+                movieMessage.textContent = "Не вдалося отримати рекомендацію: " + error.message;
+            }
+        });
+    </script>
+</body>
+</html>

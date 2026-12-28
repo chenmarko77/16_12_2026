@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Фотогалерея</title>
+</head>
+<body>
+    <h1>Фотогалерея</h1>
+    <form action="/photos/upload" method="post" enctype="multipart/form-data">
+        <label for="photo">Завантажити фото (JPEG або PNG, до 5 МБ):</label>
+        <input id="photo" type="file" name="file" accept="image/jpeg,image/png" required>
+        <button type="submit">Завантажити</button>
+    </form>
+    <h2>Список завантажених фото</h2>
+    <section aria-label="Завантажені фото">
+        {% for photo in photos %}
+            <figure>
+                <a href="/photos/{{ photo.filename }}">
+                    <img src="/photos/{{ photo.filename }}" alt="Завантажене фото" width="200">
+                </a>
+                <figcaption>
+                    <a href="/photos/{{ photo.filename }}">/photos/{{ photo.filename }}</a>
+                </figcaption>
+            </figure>
+        {% else %}
+            <p>Фото ще не завантажені.</p>
+        {% endfor %}
+    </section>
+</body>
+</html>

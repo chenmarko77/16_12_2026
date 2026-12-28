@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>FastAPI WebSocket Чат</title>
+</head>
+<body>
+    <h1>Простий WebSocket Чат. Зараз онлайн:<span id="ws-count">0</span></h1>
+
+    <form onsubmit="sendGreeting(event)">
+        <button type="submit">say hi</button>
+    </form>
+
+    <h2 id="ws-id-display">Ваш ID: <span id="ws-id"></span></h2>
+
+
+    <form onsubmit="sendMessage(event)">
+        <input type="text" id="messageText" autocomplete="off" placeholder="Введіть повідомлення" required />
+        <button type="submit">say hello</button>
+    </form>
+    <ul id="typing-list" style="text-decoration: none; position: absolute; margin-left: 400px;"></ul>
+
+    <ul id="messages"></ul>
+
+    <script>
+        // Унікальний ID клієнта
+        const client_id = Date.now();
+        document.getElementById("ws-id").textContent = client_id;
+        const len_element = document.getElementById("ws-count");
+        const typing_list = document.getElementById("typing-list");
+        const messages = document.getElementById('messages');   
+
+        // Створення WebSocket-з'єднання
+        const ws = new WebSocket(`ws://${location.hostname}:8000/ws/${client_id}`);
+        const input = document.getElementById("messageText");
+        let isTyping = false;
+        let typingTimeout;
+
+        function sendTypingState(state) {
+            if (isTyping === state) return;
+            isTyping = state;
+            if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    event: "input_is_active",
+                    state: state
+                }));
+            }
+        }
+
+        input.addEventListener("input", () => {
+            clearTimeout(typingTimeout);
+            sendTypingState(input.value.trim() !== "");
+            if (isTyping) {
+                typingTimeout = setTimeout(() => sendTypingState(false), 1000);
+            }
+        });
+
+        input.addEventListener("blur", () => {
+            clearTimeout(typingTimeout);
+            sendTypingState(false);
+        });
+
+        // Обробка вхідних подій
+        ws.onmessage = function(event) {
+            const payload = JSON.parse(event.data);
+            if (payload.event === "chat_message") event_message(payload);
+            else if (payload.event === "user_count") event_count(payload);
+            else if (payload.event == "user_typing") event_typing(payload);
+        };
+
+        function event_count(payload) {
+            len_element.textContent = payload.count;
+            // Має брати зі словника кількість користувачів і показувати на сторінці
+        };
+
+        function event_message(payload) {
+            const message = document.createElement('li');
+            message.textContent = payload.text;
+            messages.appendChild(message);
+        };
+
+        function event_typing(payload) {
+            if (payload.user == client_id) return;
+
+            const typingId = `user-${payload.user}`;
+            let userIsTyping = document.getElementById(typingId);
+            if (payload.state) {
+                if (!userIsTyping) {
+                    userIsTyping = document.createElement('li');
+                    userIsTyping.id = typingId;
+                    typing_list.appendChild(userIsTyping);
+                }
+                userIsTyping.textContent = `User ${payload.user} is typing...`;
+            } else if (userIsTyping) {
+                userIsTyping.remove();
+            }
+        }
+
+        // Надсилання повідомлень
+        function sendMessage(event) {
+            event.preventDefault(); // Не перезавантажувати сторінку
+
+            if (input.value.trim() !== "") {
+                clearTimeout(typingTimeout);
+                sendTypingState(false);
+                ws.send(
+                    JSON.stringify({
+                        event: "send_message",
+                        text: input.value
+                    }));
+                input.value = '';
+            }
+        }
+
+        function sendGreeting(event) {
+            event.preventDefault(); // Не перезавантажувати сторінку
+
+                ws.send(
+                    JSON.stringify({
+                        event: "send_greeting",
+                        // text: input.value
+                    }));
+                // input.value = 'hi';
+            }
+
+
+        // Додаткові події WebSocket (опційно)
+        ws.onopen = () => {
+            console.log('✅ WebSocket з’єднання встановлено');
+            if (isTyping) {
+                ws.send(JSON.stringify({
+                    event: "input_is_active",
+                    state: true
+                }));
+            }
+        };
+        ws.onclose = () => {
+            clearTimeout(typingTimeout);
+            isTyping = false;
+            console.log('❌ WebSocket з’єднання закрито');
+        };
+        ws.onerror = (error) => console.error('❗️ Помилка WebSocket:', error);
+        // Цей JS-код створює нове з'єднання щоразу, коли завантажується сторінка.
+        // Сервер на базі FastAPI (і протокол WebSocket загалом) розрахований на одночасну підтримку багатьох з'єднань.
+    </script>
+</body>
+</html>
