@@ -5,41 +5,89 @@
     <title>FastAPI WebSocket Чат</title>
 </head>
 <body>
-    <h1>Простий WebSocket Чат. Зараз онлайн:<span id="ws-count">0</span></h1>
+    <h1>Простий WebSocket чат</h1>
 
-    <form onsubmit="sendGreeting(event)">
-        <button type="submit">say hi</button>
+    <form id="name-form">
+        <label for="username">Введіть ім'я:</label>
+        <input id="username" type="text" maxlength="40" autocomplete="name" required>
+        <button type="submit">Увійти до чату</button>
     </form>
 
-    <h2 id="ws-id-display">Ваш ID: <span id="ws-id"></span></h2>
+    <section id="chat" hidden>
+        <h2>Вітаємо, <span id="display-name"></span>!</h2>
+        <p>Зараз онлайн: <span id="ws-count">0</span></p>
 
-
-    <form onsubmit="sendMessage(event)">
-        <input type="text" id="messageText" autocomplete="off" placeholder="Введіть повідомлення" required />
-        <button type="submit">say hello</button>
-    </form>
-    <ul id="typing-list" style="text-decoration: none; position: absolute; margin-left: 400px;"></ul>
-
-    <ul id="messages"></ul>
+        <form id="greeting-form">
+            <button type="submit" disabled>say hi</button>
+        </form>
+        <form id="message-form">
+            <input type="text" id="messageText" autocomplete="off" placeholder="Введіть повідомлення" required disabled>
+            <button type="submit" disabled>say hello</button>
+        </form>
+        <ul id="typing-list"></ul>
+        <ul id="messages"></ul>
+    </section>
 
     <script>
-        // Унікальний ID клієнта
-        const client_id = Date.now();
-        document.getElementById("ws-id").textContent = client_id;
+        const nameForm = document.getElementById("name-form");
+        const usernameInput = document.getElementById("username");
+        const chat = document.getElementById("chat");
+        const displayName = document.getElementById("display-name");
         const len_element = document.getElementById("ws-count");
         const typing_list = document.getElementById("typing-list");
-        const messages = document.getElementById('messages');   
-
-        // Створення WebSocket-з'єднання
-        const ws = new WebSocket(`ws://${location.hostname}:8000/ws/${client_id}`);
+        const messages = document.getElementById("messages");
         const input = document.getElementById("messageText");
+        const greetingButton = document.querySelector("#greeting-form button");
+        const messageButton = document.querySelector("#message-form button");
+        const typingUsers = new Map();
+        let username = "";
+        let ws;
         let isTyping = false;
         let typingTimeout;
+
+        nameForm.addEventListener("submit", connectToChat);
+        document.getElementById("greeting-form").addEventListener("submit", sendGreeting);
+        document.getElementById("message-form").addEventListener("submit", sendMessage);
+
+        function connectToChat(event) {
+            event.preventDefault();
+            username = usernameInput.value.trim();
+            if (!username) {
+                usernameInput.focus();
+                return;
+            }
+
+            displayName.textContent = username;
+            nameForm.hidden = true;
+            chat.hidden = false;
+
+            const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+            ws = new WebSocket(
+                `${protocol}//${location.host}/ws/${encodeURIComponent(username)}`
+            );
+            ws.onmessage = handleMessage;
+            ws.onopen = () => {
+                greetingButton.disabled = false;
+                input.disabled = false;
+                messageButton.disabled = false;
+                input.focus();
+                console.log("WebSocket connection established");
+            };
+            ws.onclose = () => {
+                clearTimeout(typingTimeout);
+                isTyping = false;
+                greetingButton.disabled = true;
+                input.disabled = true;
+                messageButton.disabled = true;
+                console.log("WebSocket connection closed");
+            };
+            ws.onerror = (error) => console.error("WebSocket error:", error);
+        }
 
         function sendTypingState(state) {
             if (isTyping === state) return;
             isTyping = state;
-            if (ws.readyState === WebSocket.OPEN) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({
                     event: "input_is_active",
                     state: state
@@ -54,94 +102,64 @@
                 typingTimeout = setTimeout(() => sendTypingState(false), 1000);
             }
         });
-
         input.addEventListener("blur", () => {
             clearTimeout(typingTimeout);
             sendTypingState(false);
         });
 
-        // Обробка вхідних подій
-        ws.onmessage = function(event) {
+        function handleMessage(event) {
             const payload = JSON.parse(event.data);
-            if (payload.event === "chat_message") event_message(payload);
-            else if (payload.event === "user_count") event_count(payload);
-            else if (payload.event == "user_typing") event_typing(payload);
-        };
+            if (payload.event === "chat_message") showMessage(payload);
+            else if (payload.event === "user_count") showUserCount(payload);
+            else if (payload.event === "user_typing") showTypingStatus(payload);
+        }
 
-        function event_count(payload) {
+        function showUserCount(payload) {
             len_element.textContent = payload.count;
-            // Має брати зі словника кількість користувачів і показувати на сторінці
-        };
+        }
 
-        function event_message(payload) {
-            const message = document.createElement('li');
+        function showMessage(payload) {
+            const message = document.createElement("li");
             message.textContent = payload.text;
             messages.appendChild(message);
-        };
+        }
 
-        function event_typing(payload) {
-            if (payload.user == client_id) return;
-
-            const typingId = `user-${payload.user}`;
-            let userIsTyping = document.getElementById(typingId);
+        function showTypingStatus(payload) {
+            if (payload.user === username) return;
             if (payload.state) {
+                let userIsTyping = typingUsers.get(payload.user);
                 if (!userIsTyping) {
-                    userIsTyping = document.createElement('li');
-                    userIsTyping.id = typingId;
+                    userIsTyping = document.createElement("li");
                     typing_list.appendChild(userIsTyping);
+                    typingUsers.set(payload.user, userIsTyping);
                 }
                 userIsTyping.textContent = `User ${payload.user} is typing...`;
-            } else if (userIsTyping) {
+            } else {
+                const userIsTyping = typingUsers.get(payload.user);
+                if (!userIsTyping) return;
                 userIsTyping.remove();
+                typingUsers.delete(payload.user);
             }
         }
 
-        // Надсилання повідомлень
         function sendMessage(event) {
-            event.preventDefault(); // Не перезавантажувати сторінку
-
-            if (input.value.trim() !== "") {
-                clearTimeout(typingTimeout);
-                sendTypingState(false);
-                ws.send(
-                    JSON.stringify({
-                        event: "send_message",
-                        text: input.value
-                    }));
-                input.value = '';
-            }
+            event.preventDefault();
+            if (!input.value.trim() || !ws || ws.readyState !== WebSocket.OPEN) return;
+            clearTimeout(typingTimeout);
+            sendTypingState(false);
+            ws.send(JSON.stringify({
+                event: "send_message",
+                text: input.value
+            }));
+            input.value = "";
         }
 
         function sendGreeting(event) {
-            event.preventDefault(); // Не перезавантажувати сторінку
-
-                ws.send(
-                    JSON.stringify({
-                        event: "send_greeting",
-                        // text: input.value
-                    }));
-                // input.value = 'hi';
+            event.preventDefault();
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ event: "send_greeting" }));
             }
-
-
-        // Додаткові події WebSocket (опційно)
-        ws.onopen = () => {
-            console.log('✅ WebSocket з’єднання встановлено');
-            if (isTyping) {
-                ws.send(JSON.stringify({
-                    event: "input_is_active",
-                    state: true
-                }));
-            }
-        };
-        ws.onclose = () => {
-            clearTimeout(typingTimeout);
-            isTyping = false;
-            console.log('❌ WebSocket з’єднання закрито');
-        };
-        ws.onerror = (error) => console.error('❗️ Помилка WebSocket:', error);
-        // Цей JS-код створює нове з'єднання щоразу, коли завантажується сторінка.
-        // Сервер на базі FastAPI (і протокол WebSocket загалом) розрахований на одночасну підтримку багатьох з'єднань.
+        }
     </script>
 </body>
 </html>

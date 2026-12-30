@@ -28,7 +28,7 @@ class ConnectionManager:
         except Exception:
             self.disconnect(websocket)
 
-    async def broadcast(self, message: str):
+    async def broadcast(self, message: str, exclude: WebSocket | None = None):
         disconnected = []
         # Перебирає усі з'єднання і до кожного передає повідомлення користувача
         date = datetime.now().strftime("%d/%m/%Y, %H:%M:%S")
@@ -36,6 +36,8 @@ class ConnectionManager:
                 "text": f"{message} | {date}",
                 }
         for connection in self.active_connections:
+            if connection is exclude:
+                continue
             try:
                 await connection.send_json(data)
             except Exception:
@@ -74,8 +76,8 @@ class ConnectionManager:
                 
 manager = ConnectionManager()
 
-@app.websocket("/ws/{client_id}")
-async def websocket_endpoint(websocket: WebSocket, client_id: int):
+@app.websocket("/ws/{username}")
+async def websocket_endpoint(websocket: WebSocket, username: str):
     await manager.connect(websocket)
     try:
         while True:
@@ -83,19 +85,24 @@ async def websocket_endpoint(websocket: WebSocket, client_id: int):
             event = data.get("event", "")
             if event == "send_message":
                 message = data.get("text")
-                await manager.send_personal_message(f"Ви написали: {message}", websocket)
-                await manager.broadcast(f"Клієнт #{client_id} каже: {message}")
+                await manager.broadcast(
+                    f"{username} каже: {message}",
+                    exclude=websocket,
+                )
             elif event == "input_is_active":
                 state = data.get("state", False)
-                await manager.broadcast_user_typing(client_id, state)
+                await manager.broadcast_user_typing(username, state)
             elif event == "send_greeting":
-                await manager.broadcast(f"Клієнт #{client_id} каже: Привіт!")
+                await manager.broadcast(
+                    f"{username} каже: Привіт!",
+                    exclude=websocket,
+                )
             
     except WebSocketDisconnect:
-        await manager.broadcast(f"Клієнт #{client_id} покинув чат")
+        await manager.broadcast(f"{username} покинув чат")
     finally:
         manager.disconnect(websocket)
-        await manager.broadcast_user_typing(client_id, False)
+        await manager.broadcast_user_typing(username, False)
         await manager.broadcast_user_count()
         
         
